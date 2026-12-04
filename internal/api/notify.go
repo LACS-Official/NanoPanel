@@ -34,12 +34,47 @@ func eventEnabled(events []string, event string) bool {
 	return false
 }
 
+// quietExemptEvents 在免打扰时段仍然推送的事件类别。
+// 健康掉线、温度过高属于需要即时处置的紧急事件，默认豁免。
+var quietExemptEvents = []string{"health", "temp"}
+
+// quietSuppresses 判断当前是否处于免打扰时段且该事件需要抑制外部推送。
+// QuietExemptHealth 关闭时，所有事件（含 health/temp）都遵守免打扰；
+// 开启时，health/temp 仍推送，其余事件静默。面板内通知中心不受影响。
+func (s *Server) quietSuppresses(event string, now time.Time) bool {
+	s.mu.RLock()
+	enabled := s.cfg.QuietEnabled
+	exempt := s.cfg.QuietExemptHealth
+	start, end := s.cfg.QuietStart, s.cfg.QuietEnd
+	s.mu.RUnlock()
+	if !enabled {
+		return false
+	}
+	// InQuietHours 需要完整的 Config，这里构造一个仅含时段字段的临时值即可。
+	probe := config.Config{QuietEnabled: enabled, QuietStart: start, QuietEnd: end}
+	if !probe.InQuietHours(now) {
+		return false
+	}
+	if exempt {
+		for _, e := range quietExemptEvents {
+			if event == e {
+				return false
+			}
+		}
+	}
+	return true
+}
+
 // notifyAsync 按当前配置异步推送 webhook 通知。
 // 面板操作不应该被慢速的 webhook 端点拖住，因此始终异步执行；
 // 发送失败时按指数退避自动重试，缓解端点抖动导致的通知丢失。
 func (s *Server) notifyAsync(event, title, content string) {
-	// 无论是否配置了 webhook，事件都记入面板内通知中心（底部状态栏可见）。
+	// 无论是否配置了 webhook、是否处于免打扰，事件都记入面板内通知中心
+	// （底部状态栏可见）。免打扰只抑制外部推送，本地留痕照常，便于事后追溯。
 	s.pushNotify(event, title, content)
+	if s.quietSuppresses(event, time.Now()) {
+		return
+	}
 	url, format, events := s.webhookSnapshot()
 	if url == "" || !eventEnabled(events, event) {
 		return

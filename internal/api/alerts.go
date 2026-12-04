@@ -103,14 +103,13 @@ func (s *Server) sendResourceAlert(label string, value float64, threshold, susta
 		title, action = "资源恢复："+label, "资源告警恢复"
 		content = fmt.Sprintf("%s 已回落至 %.1f%%（阈值 %d%%），告警解除。", label, value, threshold)
 	}
-	// 免打扰时段内不推送 Webhook，但审计照常记录，便于事后追溯。
+	// 免打扰由 notifyAsync 统一判断（面板内通知中心照常留痕，仅抑制外部推送）。
 	// 状态机在 evaluateAlert 中照常推进，因此免打扰结束后不会补发历史告警。
 	quiet := s.inAlertQuietHours(time.Now())
 	if quiet {
 		action += "（免打扰）"
-	} else {
-		s.notifyAsync("resource", title, content)
 	}
+	s.notifyAsync("resource", title, content)
 	// 审计日志是本地小文件追加，同步写入即可。异步写入会在进程退出或
 	// 测试临时目录回收时仍在进行，导致日志丢失或目录清理失败（CI 偶发失败）。
 	s.appendAudit(auditEntry{

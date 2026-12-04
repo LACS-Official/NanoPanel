@@ -12,6 +12,7 @@ SERVICE="nanopanel"
 
 die()  { echo "[npctl] 错误: $*" >&2; exit 1; }
 info() { echo "[npctl] $*"; }
+warn() { echo "[npctl] 警告: $*" >&2; }
 
 has_systemd() {
   command -v systemctl >/dev/null 2>&1 && \
@@ -139,8 +140,83 @@ cmd_mirror_info() {
   cat "$MIRROR_CONF"
 }
 
+# 校验二进制：优先用随包/同源的 .sha256，缺失时降级为 -version 自检。
+# 返回 0 表示通过。校验文件格式为 "<hash>  <filename>"。
+verify_binary() {
+  local bin="$1" sumfile="$2"
+  if [ -s "$sumfile" ]; then
+    local expected actual
+    expected="$(cut -d' ' -f1 "$sumfile" | tr -d '[:space:]')"
+    actual="$(sha256sum "$bin" | cut -d' ' -f1)"
+    if [ -z "$expected" ]; then
+      warn "校验文件为空，降级为 -version 自检"
+    elif [ "$expected" != "$actual" ]; then
+      return 1
+    else
+      info "SHA256 校验通过"
+      return 0
+    fi
+  else
+    warn "未取到 .sha256 校验文件，降级为 -version 自检"
+  fi
+  "$bin" -version >/dev/null 2>&1
+}
+
+# 替换二进制并启动，失败时从 .bak 回滚。
+# $1=新二进制路径  $2=配套目录（可为 ""，单二进制升级时为空）
+install_with_rollback() {
+  local newbin="$1" pkgdir="${2:-}" backup="${BIN}.bak"
+  info "备份当前二进制 → ${backup}"
+  cp -p "$BIN" "$backup" || die "备份失败，已中止升级"
+  if has_systemd; then
+    systemctl stop "$SERVICE" || { cp -p "$backup" "$BIN"; die "停止服务失败，已回滚"; }
+  else
+    # 无 systemd：必须先停旧进程再启新进程，否则旧进程仍占端口导致假成功。
+    cmd_stop >/dev/null 2>&1 || true
+  fi
+  if ! install -m 0755 "$newbin" "$BIN"; then
+    cp -p "$backup" "$BIN"; die "替换二进制失败，已回滚"
+  fi
+  if [ -n "$pkgdir" ]; then
+    [ -f "$pkgdir/npctl" ] && install -m 0755 "$pkgdir/npctl" /usr/local/bin/npctl 2>/dev/null || true
+    [ -f "$pkgdir/uninstall.sh" ] && install -m 0755 "$pkgdir/uninstall.sh" "$(dirname "$BIN")/uninstall.sh" 2>/dev/null || true
+  fi
+  # 启动并验证实际运行状态（而非仅看磁盘上的 -version）。
+  local started=0
+  if has_systemd; then
+    if systemctl start "$SERVICE" 2>/dev/null && systemctl is-active --quiet "$SERVICE"; then
+      started=1
+    fi
+  else
+    if cmd_start >/dev/null 2>&1; then
+      sleep 1
+      if [ -f "$PIDFILE" ] && kill -0 "$(cat "$PIDFILE")" 2>/dev/null; then
+        started=1
+      fi
+    fi
+  fi
+  if [ "$started" -ne 1 ]; then
+    cp -p "$backup" "$BIN"
+    if has_systemd; then systemctl start "$SERVICE" 2>/dev/null || true; else cmd_start >/dev/null 2>&1 || true; fi
+    die "新版本启动失败，已从备份回滚"
+  fi
+  info "启动验证通过，当前版本: $("$BIN" -version 2>&1 | head -n1)"
+}
+
+# 从多个节点下载校验文件到指定路径（尽力而为，取到即用）。
+fetch_checksum() {
+  local dest="$1" name="$2" base
+  for base in "$GH" "https://github.com" "https://ghfast.top/https://github.com"; do
+    if curl -fsL --connect-timeout 8 --max-time 30 -o "$dest" \
+       "${base}/${REPO}/releases/download/${tag}/${name}" 2>/dev/null && [ -s "$dest" ]; then
+      return 0
+    fi
+  done
+  return 1
+}
+
 cmd_upgrade() {
-  local arch tmp tag asset pkg_tmp pkg_dir
+  local arch tag asset pkg_tmp pkg_dir loc
   case "$(uname -m)" in
     x86_64)        arch=amd64 ;;
     aarch64|arm64) arch=arm64 ;;
@@ -149,8 +225,8 @@ cmd_upgrade() {
   esac
   # shellcheck disable=SC1090
   [ -f "$MIRROR_CONF" ] && . "$MIRROR_CONF" 2>/dev/null || true
-  local GH="${GITHUB_MIRROR:-https://github.com}"
-  local REPO="LACS-Official/NanoPanel"
+  GH="${GITHUB_MIRROR:-https://github.com}"
+  REPO="LACS-Official/NanoPanel"
   info "检查最新版本…"
   tag=""
   for base in "$GH" "https://github.com" "https://ghfast.top/https://github.com"; do
@@ -161,41 +237,29 @@ cmd_upgrade() {
   [ -n "$tag" ] || die "无法解析最新版本（仓库可能尚未发布 Release）"
 
   # 优先下载完整安装包：主程序 + npctl + uninstall.sh 一起升级
-  pkg="nanopanel-linux-${arch}.tar.gz"
+  asset="nanopanel-linux-${arch}.tar.gz"
   pkg_tmp="$(mktemp /tmp/nanopanel-pkg-XXXXXX)"
   pkg_dir="$(mktemp -d)"
   info "下载 ${tag} 完整安装包…"
   pkg_ok=""
   for base in "$GH" "https://github.com" "https://ghfast.top/https://github.com"; do
     if curl -fsL --connect-timeout 8 --max-time 300 -o "$pkg_tmp" \
-       "${base}/${REPO}/releases/download/${tag}/${pkg}"; then
+       "${base}/${REPO}/releases/download/${tag}/${asset}"; then
       pkg_ok=1
       break
     fi
   done
   if [ -n "$pkg_ok" ] && tar -xzf "$pkg_tmp" -C "$pkg_dir" 2>/dev/null \
      && [ -f "$pkg_dir/nanopanel-${arch}" ]; then
+    # 完整包自带 nanopanel-<arch>.sha256，直接校验包内二进制。
     chmod 0755 "$pkg_dir/nanopanel-${arch}"
-    info "校验新版本…"
-    if ! "$pkg_dir/nanopanel-${arch}" -version >/dev/null 2>&1; then
+    if ! verify_binary "$pkg_dir/nanopanel-${arch}" "${pkg_dir}/nanopanel-${arch}.sha256"; then
       rm -rf "$pkg_tmp" "$pkg_dir"
-      die "新版本自检失败，已回滚"
+      die "SHA256 校验失败，下载内容可能被篡改或截断，已中止升级"
     fi
     info "替换二进制与配套工具并重启…"
-    if has_systemd; then
-      systemctl stop "$SERVICE"
-      install -m 0755 "$pkg_dir/nanopanel-${arch}" "$BIN"
-      [ -f "$pkg_dir/npctl" ] && install -m 0755 "$pkg_dir/npctl" /usr/local/bin/npctl 2>/dev/null || true
-      [ -f "$pkg_dir/uninstall.sh" ] && install -m 0755 "$pkg_dir/uninstall.sh" "$(dirname "$BIN")/uninstall.sh" 2>/dev/null || true
-      systemctl start "$SERVICE"
-    else
-      install -m 0755 "$pkg_dir/nanopanel-${arch}" "$BIN"
-      [ -f "$pkg_dir/npctl" ] && install -m 0755 "$pkg_dir/npctl" /usr/local/bin/npctl 2>/dev/null || true
-      [ -f "$pkg_dir/uninstall.sh" ] && install -m 0755 "$pkg_dir/uninstall.sh" "$(dirname "$BIN")/uninstall.sh" 2>/dev/null || true
-      cmd_start >/dev/null
-    fi
+    install_with_rollback "$pkg_dir/nanopanel-${arch}" "$pkg_dir"
     rm -rf "$pkg_tmp" "$pkg_dir"
-    "$BIN" -version
     info "升级完成"
     return
   fi
@@ -213,21 +277,17 @@ cmd_upgrade() {
   done
   [ -s "$tmp" ] || { rm -f "$tmp"; die "下载失败，请检查网络或稍后重试"; }
   chmod 0755 "$tmp"
-  info "校验新版本…"
-  if ! "$tmp" -version >/dev/null 2>&1; then
-    rm -f "$tmp"; die "下载的文件无法执行，已回滚"
+  # 单二进制路径：从同源补下 .sha256 校验。
+  sum_tmp="$(mktemp /tmp/nanopanel-sum-XXXXXX)"
+  fetch_checksum "$sum_tmp" "${asset}.sha256" || true
+  if ! verify_binary "$tmp" "$sum_tmp"; then
+    rm -f "$tmp" "$sum_tmp"
+    die "SHA256 校验失败，下载内容可能被篡改或截断，已中止升级"
   fi
+  rm -f "$sum_tmp"
   info "替换二进制并重启…"
-  if has_systemd; then
-    systemctl stop "$SERVICE"
-    install -m 0755 "$tmp" "$BIN"
-    systemctl start "$SERVICE"
-  else
-    install -m 0755 "$tmp" "$BIN"
-    cmd_start >/dev/null
-  fi
+  install_with_rollback "$tmp" ""
   rm -f "$tmp"
-  "$BIN" -version
   info "升级完成"
 }
 

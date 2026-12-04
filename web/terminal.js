@@ -170,7 +170,7 @@
       const dot = s.status === 'open' ? 'ok' : (s.status === 'connecting' ? 'wait' : 'off');
       html += '<button class="term-tab' + (id === state.activeId ? ' active' : '') + '" data-sid="' + esc(id) + '">' +
         '<span class="term-dot ' + dot + '"></span><span class="term-tab-name">' +
-        (s.title || ('会话 ' + (Array.from(state.sessions.keys()).indexOf(id) + 1))) +
+        esc(s.title || ('会话 ' + (Array.from(state.sessions.keys()).indexOf(id) + 1))) +
         '</span><span class="term-tab-x" data-close="' + esc(id) + '" title="关闭会话">×</span></button>';
     });
     box.innerHTML = html;

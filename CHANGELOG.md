@@ -2,6 +2,27 @@
 
 本项目遵循 [Semantic Versioning](https://semver.org/)。
 
+## [0.2.6] - 2026-12-04
+
+### 新增
+
+- **服务管理页**：新增独立「服务」导航页，列出面板配置中声明的 systemd 服务及其运行状态（运行中 / 已停止 / 未知），支持启动、停止、重启，操作前二次确认并写审计日志与通知。此前 `GET /api/v1/services` 与 `POST /api/v1/service/action` 后端已完整实现，但前端从未接入，只能开 Web 终端敲 systemctl
+
+### 修复
+
+- **升级包缺少完整性校验**：Release 一直随附 `nanopanel-<arch>.sha256`，但面板内升级与 `npctl upgrade` 都只做 `-version` 自检——镜像投毒或下载截断时，被篡改的二进制会在 root 权限下直接执行。现在两条升级链路都强制下载并校验 `.sha256`（完整包用包内文件，单二进制从同源节点补下），校验失败或文件缺失一律拒绝安装；`npctl` 同时保留 `-version` 自检作为通过校验后的附加确认
+- **npctl 升级无备份无回滚**：`npctl upgrade` 替换二进制前先备份 `.bak`，启动后验证服务实际处于 active（无 systemd 环境验证 PID 存活），失败自动从备份回滚并重新启动旧版；无 systemd 时先停旧进程再启新进程，修复旧进程占用端口导致「显示升级成功但跑的还是旧版」的假成功
+- **免打扰时段形同虚设**：`QuietExemptHealth` 是只读不用的死配置，`health` / `temp` / `update` 等事件完全绕过免打扰。现在所有通知统一在 `notifyAsync` 入口判断免打扰（面板内通知照常留痕，仅抑制外部 Webhook 推送）；开启健康豁免时 `health` / `temp` 仍推送，其余事件静默
+- **备份恢复可把面板改砖**：恢复流程只做 JSON 反序列化就覆盖配置并重启，语法合法但字段非法的备份（空 listen、非法用户名、越界阈值、非法免打扰时段等）可能导致面板起不来。现在以 `Default()` 为底反序列化后调用 `Config.Validate()`，校验不通过则 400 拒绝且配置文件不被覆盖
+- **终端标签标题可注入 HTML**：PTY 通过 OSC 0/2 设置的窗口标题未转义直接拼进标签栏 `innerHTML`，`cat` 恶意日志或 curl 输出即可注入元素。现在标题统一经 `esc()` 转义
+- **站内升级不更新应用商店**：完整安装包自带 `apps/` 目录，但升级流程只替换主程序、npctl 与卸载脚本，导致新版本新增的应用（如 v0.2.5 的 SmartDNS）在已安装设备上永远不出现，只有全新安装才能看到。现在升级时会把包内 `apps/` 合并进本地应用商店（与远程清单更新共用同一套落盘逻辑：保留 `config.env` 等运行时状态，清单在全部脚本就位后最后写入）；远程清单更新（`POST /api/v1/apps/update-manifest`）同步改为「全部脚本先落到临时目录再统一应用」，中途失败不留半套状态
+- 注意：升级动作由旧版二进制执行，因此**从旧版本升级到本版本时应用商店仍需手动同步一次**（在面板「终端」或 SSH 执行：下载最新完整包并把 `apps/` 覆盖到 `/opt/nanopanel/apps/`，`config.env` 不受影响）；从本版本起的后续升级会自动同步
+
+### 测试
+
+- 新增 `TestApplyAppsBundle`：覆盖脚本更新、运行时状态保留、不在新清单中的本地应用不删除、缺少必需脚本时旧清单保持原样、非法应用 ID 拒绝；原有 `TestUpdateManifest` 在重构后行为不变
+- 新增 `TestQuietSuppresses`（跨午夜 / 豁免开关）、`TestRestoreRejectsInvalidConfig`（四类非法配置）、`TestVerifyBinaryChecksum`（篡改 / 缺失 / 格式非法 / 大写 hex），前端新增 `services-ui.test.js`（8 项）与终端 OSC 标题注入端到端断言
+
 ## [0.2.5] - 2026-12-04
 
 ### 新增

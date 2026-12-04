@@ -208,6 +208,7 @@ async function doLogout(){
 const viewMeta = {
   overview:  { t:'概览',     s:'系统状态与资源占用一览' },
   processes: { t:'进程',     s:'按内存排序的进程快照' },
+  services:  { t:'服务',     s:'系统服务的启停与状态' },
   logs:      { t:'日志中心', s:'系统日志与面板审计',
                tabs:[['system','系统日志'],['panel','面板日志']] },
   network:   { t:'网络',     s:'连通性测试' },
@@ -237,6 +238,7 @@ function switchView(v){
   if (v==='logs' && !curSub.logs) setSub('logs','system');
   if (v==='settings' && !curSub.settings) setSub('settings','notify');
   if (v==='disks') loadDisks();
+  if (v==='services') loadServices();
   if (v==='files' && !fmPath) loadFiles();
   if (v==='about') renderAbout();
   if (v==='terminal' && window.NPTerminal) window.NPTerminal.enter();
@@ -489,6 +491,59 @@ document.getElementById('procBody').addEventListener('click', async e=>{
   try { await call('POST','/process/kill?pid='+encodeURIComponent(pid)+'&force=0');
     toast('已结束'); loadProcesses();
   } catch(err){ toast(err.message); }
+});
+
+/* ===== 系统服务管理 ===== */
+function svcStateTag(state){
+  const s = String(state || 'unknown').toLowerCase();
+  const cls = s === 'active' ? 'ok' : (s === 'inactive' ? 'off' : 'unknown');
+  const label = s === 'active' ? '运行中' : (s === 'inactive' ? '已停止' : '未知');
+  return '<span class="state-tag '+cls+'">'+label+'</span>';
+}
+async function loadServices(){
+  const body = document.getElementById('svcBody');
+  const hint = document.getElementById('svcHint');
+  if (!body || !hint) return;
+  try {
+    const list = await call('GET','/services');
+    const rows = Array.isArray(list) ? list : [];
+    if (!rows.length){
+      body.innerHTML = '';
+      hint.textContent = '面板未声明任何系统服务';
+      hint.style.display = '';
+      return;
+    }
+    hint.style.display = 'none';
+    body.innerHTML = rows.map(s=>{
+      const name = String(s.name || '');
+      const active = String(s.state || '').toLowerCase() === 'active';
+      const ops = '<button type="button" class="btn sm gray" data-svc="'+esc(name)+'" data-svcact="restart">重启</button> '+
+        (active
+          ? '<button type="button" class="btn sm gray" data-svc="'+esc(name)+'" data-svcact="stop">停止</button>'
+          : '<button type="button" class="btn sm" data-svc="'+esc(name)+'" data-svcact="start">启动</button>');
+      return '<tr><td>'+esc(s.label || name)+'</td><td class="mono">'+esc(name)+'</td>'+
+        '<td>'+svcStateTag(s.state)+'</td><td style="text-align:right">'+ops+'</td></tr>';
+    }).join('');
+  } catch(e){
+    body.innerHTML = '';
+    hint.textContent = '读取服务失败：' + e.message;
+    hint.style.display = '';
+  }
+}
+async function serviceAction(name, action){
+  const labels = {start:'启动',stop:'停止',restart:'重启'};
+  if (!confirm('确定'+labels[action]+'服务 '+name+'？')) return;
+  try {
+    await call('POST','/service/action?svc='+encodeURIComponent(name)+'&action='+encodeURIComponent(action));
+    toast('已'+labels[action]+' '+name);
+    await loadServices();
+  } catch(e){ toast(e.message); }
+}
+const svcBodyEl = document.getElementById('svcBody');
+if (svcBodyEl) svcBodyEl.addEventListener('click', async e=>{
+  const b = e.target.closest('button[data-svc]');
+  if (!b || !b.dataset.svcact) return;
+  await serviceAction(b.dataset.svc, b.dataset.svcact);
 });
 
 // 单元下拉：运行中的系统服务 + 已安装应用
@@ -2019,6 +2074,7 @@ const INLINE_ACTIONS = {
   "saveUpdateSettings()": () => saveUpdateSettings(),
   // 指示灯（LED）
   "loadLEDs()": () => loadLEDs(),
+  "loadServices()": () => loadServices(),
   "setAllLEDs(false)": () => setAllLEDs(false),
   "setAllLEDs(true)": () => setAllLEDs(true),
   // 挂载弹窗 / 动作弹窗

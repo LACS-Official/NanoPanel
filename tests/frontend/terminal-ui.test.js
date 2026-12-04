@@ -77,7 +77,7 @@ const windowObj = {
 };
 const sandbox = {
   window: windowObj, document,
-  TextDecoder, TextEncoder, Uint8Array, URLSearchParams, Array, String, Math, Object, JSON,
+  TextDecoder, TextEncoder, Uint8Array, ArrayBuffer, URLSearchParams, Array, String, Math, Object, JSON,
   requestAnimationFrame: (cb) => cb(),
   setTimeout, clearTimeout, setInterval: () => 0, clearInterval: () => {},
   ResizeObserver: undefined,
@@ -116,6 +116,18 @@ const tick = (ms = 40) => new Promise(r => setTimeout(r, ms));
     const ws = FakeWS.last;
     ws.onmessage({ data: JSON.stringify({ type: 'ready', shell: '/bin/bash', user: 'root', pty: true, platform: 'linux' }) });
     ws.onmessage({ data: new TextEncoder().encode('\x1b[32mOK\x1b[0m\r\n').buffer });
+
+    // P0-5：PTY 通过 OSC 0 设置标题时，标签栏必须转义，防 HTML 注入。
+    // 用 sandbox 内的 ArrayBuffer，确保跨 realm 的 instanceof 判定成立。
+    const evil = '\x1b]0;<img src=x onerror=alert(1)>\x07';
+    const evilBytes = new TextEncoder().encode(evil);
+    const evilAB = new ArrayBuffer(evilBytes.length);
+    new Uint8Array(evilAB).set(evilBytes);
+    ws.onmessage({ data: evilAB });
+    const tabs = ids.termTabs.innerHTML;
+    check('OSC 标题注入标签栏被转义', tabs.indexOf('<img src=x') < 0 && tabs.indexOf('&lt;img') >= 0,
+      tabs.slice(0, 160));
+
     ws.onmessage({ data: JSON.stringify({ type: 'exit', code: 0 }) });
     check('处理 ready / 二进制输出 / exit 消息', true);
     check('连接后同步窗口尺寸', ws.sent.some(d => typeof d === 'string' && d.indexOf('"type":"resize"') >= 0),

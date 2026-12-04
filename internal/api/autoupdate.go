@@ -4,6 +4,8 @@ import (
 	"archive/tar"
 	"compress/gzip"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"io"
 	"log"
@@ -191,6 +193,21 @@ func (s *Server) applyUpdate(tag string, logf updateLogf) error {
 		return err
 	}
 	logf("正在校验新二进制...")
+	// 从同一批节点下载 .sha256 校验文件；缺失或校验失败一律拒绝安装。
+	sumAsset := asset + ".sha256"
+	sumTmp, serr := os.CreateTemp("", "nanopanel-sum-")
+	if serr != nil {
+		return fmt.Errorf("创建校验文件临时空间失败: %w", serr)
+	}
+	sumName := sumTmp.Name()
+	sumTmp.Close()
+	defer os.Remove(sumName)
+	if _, err := s.downloadReleaseAsset(tag, sumAsset, sumName, nodes, logf); err != nil {
+		return fmt.Errorf("下载 SHA256 校验文件失败: %w", err)
+	}
+	if err := verifyBinaryChecksum(tmpName, sumName); err != nil {
+		return err
+	}
 	if err := os.Chmod(tmpName, 0755); err != nil {
 		return fmt.Errorf("设置可执行权限失败: %w", err)
 	}
@@ -246,6 +263,11 @@ func (s *Server) applyFullPackage(tag, arch, bin, backup string, nodes []updateN
 		return fmt.Errorf("设置可执行权限失败: %w", err)
 	}
 	logf("正在校验新二进制...")
+	// 完整包自带 nanopanel-<arch>.sha256，先做完整性校验再执行 -version 自检。
+	sumFile := filepath.Join(dir, "nanopanel-"+arch+".sha256")
+	if err := verifyBinaryChecksum(newBin, sumFile); err != nil {
+		return err
+	}
 	if !verifyBinary(newBin) {
 		return fmt.Errorf("新二进制自检失败")
 	}
@@ -268,6 +290,20 @@ func (s *Server) applyFullPackage(tag, arch, bin, backup string, nodes []updateN
 		} else {
 			logf("已更新 uninstall.sh")
 		}
+	}
+	// 应用商店：完整包自带 apps/ 目录，合并进本地（保留 config.env 等运行时状态）。
+	// 不然新版本新增的应用（如 SmartDNS）只在全新安装时可见，站内升级永远看不到。
+	s.mu.RLock()
+	appsDir, manifestPath := s.cfg.AppsDir, s.cfg.ManifestPath
+	s.mu.RUnlock()
+	if manifest, err := os.ReadFile(filepath.Join(dir, "apps", "manifest.json")); err == nil {
+		if n, aerr := applyAppsBundle(appsDir, manifestPath, manifest, filepath.Join(dir, "apps")); aerr != nil {
+			logf("更新应用商店失败（忽略，不影响本次升级）: %v", aerr)
+		} else {
+			logf("应用商店已同步（%d 个应用）", n)
+		}
+	} else {
+		logf("安装包内没有应用清单，跳过应用商店同步")
 	}
 	return nil
 }
@@ -338,6 +374,38 @@ func verifyBinary(path string) bool {
 		return false
 	}
 	return len(out) > 0
+}
+
+// verifyBinaryChecksum 用 Release 随附的 .sha256 校验二进制完整性。
+// 校验文件格式为 "<hash>  <filename>"，只取首字段。校验失败或文件缺失一律返回错误：
+// 只靠 -version 自检无法发现镜像投毒或下载截断，必须在替换 root 权限二进制前拦住。
+func verifyBinaryChecksum(bin, sumFile string) error {
+	raw, err := os.ReadFile(sumFile)
+	if err != nil {
+		return fmt.Errorf("读取 SHA256 校验文件失败: %w", err)
+	}
+	fields := strings.Fields(string(raw))
+	if len(fields) == 0 {
+		return fmt.Errorf("SHA256 校验文件为空")
+	}
+	want := strings.ToLower(strings.TrimSpace(fields[0]))
+	if len(want) != 64 {
+		return fmt.Errorf("SHA256 校验文件格式无效")
+	}
+	f, err := os.Open(bin)
+	if err != nil {
+		return fmt.Errorf("打开待校验文件失败: %w", err)
+	}
+	defer f.Close()
+	h := sha256.New()
+	if _, err := io.Copy(h, f); err != nil {
+		return fmt.Errorf("计算 SHA256 失败: %w", err)
+	}
+	got := hex.EncodeToString(h.Sum(nil))
+	if got != want {
+		return fmt.Errorf("SHA256 校验失败（期望 %s…，实际 %s…），已拒绝安装", want[:12], got[:12])
+	}
+	return nil
 }
 
 // copyFile 复制文件内容并保留权限位。

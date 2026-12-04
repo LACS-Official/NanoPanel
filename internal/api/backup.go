@@ -185,9 +185,16 @@ func (s *Server) Restore(w http.ResponseWriter, r *http.Request) {
 
 	applyConfig := r.URL.Query().Get("apply_config") != "0"
 	if len(panelCfg) > 0 {
-		var probe config.Config
-		if err := json.Unmarshal(panelCfg, &probe); err != nil {
+		// 以 Defaults 为底反序列化，与 config.Load 的容错语义一致：老版本备份
+		// 缺少的字段由默认值补齐，但字段非法（listen / 用户名 / 阈值 / 免打扰时段等）
+		// 必须在覆盖当前配置并重启前拦住，否则面板可能起不来。
+		probe := config.Default()
+		if err := json.Unmarshal(panelCfg, probe); err != nil {
 			fail(w, http.StatusBadRequest, "备份中的面板配置损坏: "+err.Error())
+			return
+		}
+		if err := probe.Validate(); err != nil {
+			fail(w, http.StatusBadRequest, "备份中的面板配置不合法: "+err.Error())
 			return
 		}
 		dir := filepath.Dir(s.configPath)

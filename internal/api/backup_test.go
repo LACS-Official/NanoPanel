@@ -3,7 +3,9 @@ package api
 // 备份与定时任务测试。
 
 import (
+	"archive/tar"
 	"bytes"
+	"compress/gzip"
 	"encoding/json"
 	"mime/multipart"
 	"net/http"
@@ -91,6 +93,49 @@ func TestRestoreRejectsInvalid(t *testing.T) {
 	srv.Restore(rec, req)
 	if rec.Code != http.StatusBadRequest {
 		t.Fatalf("损坏备份应 400: %d", rec.Code)
+	}
+}
+
+// TestRestoreRejectsInvalidConfig 语法合法但字段非法的面板配置必须在覆盖前拦住，
+// 否则恢复后会因配置非法导致面板起不来（且无自动回滚）。
+func TestRestoreRejectsInvalidConfig(t *testing.T) {
+	for _, bad := range []string{
+		`{"listen":"","username":"admin"}`,                                                                     // listen 为空
+		`{"listen":":8080","username":"a b"}`,                                                                  // 用户名非法
+		`{"listen":":8080","username":"admin","token_ttl_hours":9999}`,                                         // TTL 越界
+		`{"listen":":8080","username":"admin","quiet_enabled":true,"quiet_start":"25:00","quiet_end":"07:00"}`, // 免打扰时段非法
+	} {
+		var buf bytes.Buffer
+		gz := gzip.NewWriter(&buf)
+		tw := tar.NewWriter(gz)
+		data := []byte(bad)
+		if err := tw.WriteHeader(&tar.Header{Name: "panel/config.json", Mode: 0600, Size: int64(len(data))}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := tw.Write(data); err != nil {
+			t.Fatal(err)
+		}
+		if err := tw.Close(); err != nil {
+			t.Fatal(err)
+		}
+		if err := gz.Close(); err != nil {
+			t.Fatal(err)
+		}
+
+		srv, cfgPath := newTestServer(t)
+		before, err := os.ReadFile(cfgPath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		rec := httptest.NewRecorder()
+		srv.Restore(rec, newRestoreRequest(t, "/api/v1/restore", buf.Bytes()))
+		if rec.Code != http.StatusBadRequest {
+			t.Fatalf("非法配置备份应 400 (%s)，实际 %d", bad, rec.Code)
+		}
+		after, _ := os.ReadFile(cfgPath)
+		if !bytes.Equal(before, after) {
+			t.Fatalf("非法备份不应覆盖配置文件: %s", bad)
+		}
 	}
 }
 

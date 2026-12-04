@@ -231,6 +231,9 @@
   .app-desc { font-size:12px; color:var(--gray); line-height:1.5; margin-bottom:12px; min-height:34px; }
   .app-foot { display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; }
   .state-tag { font-size:12px; color:var(--gray); }
+  .state-tag.ok { color:var(--green); }
+  .state-tag.off { color:var(--red); }
+  .state-tag.unknown { color:var(--gray); }
 
   .toast { position:fixed; bottom:52px; left:50%; transform:translateX(-50%); background:#1d1d1f; color:#fff;
     padding:10px 20px; border-radius:980px; font-size:13px; opacity:0; transition:opacity .25s; z-index:99; pointer-events:none; }
