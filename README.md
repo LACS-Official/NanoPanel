@@ -23,7 +23,7 @@
   <code>curl -fsSL https://npanel.lacs.cc/install.sh | sudo bash</code>
 </p>
 
-面向小内存 Linux 设备（树莓派、N1 盒子、迷你主机、低内存 VPS、WSL2）的**轻量运维面板**。单个 Go 二进制、前端内嵌、零第三方依赖，一条命令完成安装，但不用 Docker —— 全部走 `apt` + `systemd` 原生方案。
+优先适配**随身 WiFi（UFI 板子，OpenStick / MSM8916 等主线 Linux 刷机方案）**，同样面向树莓派、N1 盒子、迷你主机、低内存 VPS、WSL2 等小内存 Linux 设备的**轻量运维面板**。单个 Go 二进制、前端内嵌、零第三方依赖，一条命令完成安装，但不用 Docker —— 全部走 `apt` + `systemd` 原生方案。
 
 > 项目以 **root** 运行并能管理系统服务、进程与应用脚本，**仅限可信内网使用**。详见 [SECURITY.md](SECURITY.md)。
 
@@ -46,7 +46,7 @@
 - **只读 API Token**：生成仅可执行 GET 的 token 供监控脚本拉取指标，写操作一律 403；scope 纳入签名防篡改
 - **进程用途说明**：内置 150+ 常见进程的中文用途字典，本地推断、零网络依赖；通用解释器结合完整命令行细化，未收录进程给出自助排查命令
 - **磁盘管理**：块设备与挂载点总览（容量 / 用量 / 文件系统），面板内一键挂载、卸载，可选写入 `/etc/fstab` 开机自动挂载
-- **应用商店**：内置 CUPS、AdGuard Home、Tailscale、Mihomo、PicoClaw、WebDAV、Samba 七个真实应用，面板内可视化配置常用参数（端口、订阅链接、AuthKey、模型密钥等）
+- **应用商店**：内置 CUPS、AdGuard Home、SmartDNS、Tailscale、Mihomo、PicoClaw、WebDAV、Samba 八个真实应用，面板内可视化配置常用参数（端口、订阅链接、AuthKey、模型密钥等）
 - **文件共享**：WebDAV 与 Samba 应用让 Windows 直接管理设备文件（映射网络驱动器 / `\\IP\共享名`）
 - **实时安装输出**：应用安装/卸载过程在弹窗中实时滚动显示脚本输出，可随时关闭弹窗不中断任务
 - **metacubexd 管理面板**：Mihomo 应用卡片一键打开 metacubexd（自动下载、自动配置鉴权），完整代理管理能力由 metacubexd 提供
@@ -292,6 +292,7 @@ make build-all    # 交叉编译三个 Linux 架构
 |---|---|---|
 | CUPS | apt | 管理端口、局域网访问开关 |
 | AdGuard Home | GitHub 官方二进制 | 控制台端口、监听地址 |
+| SmartDNS | GitHub 官方二进制 | DNS 端口、局域网开关、上游服务器、缓存条数、测速模式 |
 | Tailscale | 官方一键脚本 | AuthKey 自动入网、出口节点、DNS 设置 |
 | Mihomo (Clash.Meta) | GitHub 官方二进制 | 混合代理端口、局域网开关、控制端口与密钥、订阅链接 |
 | PicoClaw | GitHub 官方预编译包 | Gateway 端口/地址、模型与 API Key、Telegram Bot、日志级别 |

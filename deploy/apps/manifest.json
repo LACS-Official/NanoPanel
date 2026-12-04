@@ -65,6 +65,63 @@
       "min_mem_mb": 64
     },
     {
+      "id": "smartdns",
+      "name": "SmartDNS",
+      "description": "多上游 DNS 测速加速服务器，并发查询多个上游并返回最快的解析结果，可与 AdGuard Home 串联组成「加速 + 去广告」组合",
+      "version": "46",
+      "icon": "",
+      "category": "网络",
+      "unit": "smartdns",
+      "min_mem_mb": 16,
+      "config": [
+        {
+          "name": "port",
+          "label": "DNS 服务端口",
+          "type": "number",
+          "default": "6053",
+          "description": "SmartDNS 的 DNS 监听端口；默认 6053 避开系统自带 53 端口（dnsmasq / systemd-resolved）"
+        },
+        {
+          "name": "allow_lan",
+          "label": "允许局域网设备使用",
+          "type": "select",
+          "default": "yes",
+          "options": [
+            "yes",
+            "no"
+          ],
+          "description": "开启后局域网设备可将本机 IP 设为 DNS 服务器；关闭则仅本机可用"
+        },
+        {
+          "name": "servers",
+          "label": "上游 DNS 服务器",
+          "type": "text",
+          "default": "223.5.5.5,119.29.29.29",
+          "placeholder": "223.5.5.5,tcp://1.1.1.1,tls://8.8.8.8",
+          "description": "逗号分隔，最多几条都会参与测速；支持 udp://（可省略）、tcp://、tls://、https:// 前缀"
+        },
+        {
+          "name": "cache_size",
+          "label": "DNS 缓存条数",
+          "type": "number",
+          "default": "1024",
+          "description": "缓存越多命中率越高，内存占用也越大"
+        },
+        {
+          "name": "speed_check_mode",
+          "label": "测速模式",
+          "type": "select",
+          "default": "tcp:443,ping",
+          "options": [
+            "tcp:443,ping",
+            "ping,tcp:443",
+            "none"
+          ],
+          "description": "对上游测速的优先方式，决定返回哪个上游的解析结果"
+        }
+      ]
+    },
+    {
       "id": "tailscale",
       "name": "Tailscale",
       "description": "基于 WireGuard 的零配置组网，让设备在任意网络下互通，可作出口节点",

@@ -21,7 +21,7 @@ body:
     attributes:
       label: 运行环境
       options:
-        - OpenStick / MSM8916 (arm64)
+        - 随身 WiFi / OpenStick / MSM8916 (arm64)
         - 其它 ARM Linux 设备
         - x86_64 Linux 服务器
         - WSL2

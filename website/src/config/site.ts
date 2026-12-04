@@ -2,9 +2,9 @@ export const SITE_CONFIG = {
   // 基础信息
   name: "NanoPanel",
   englishName: "Nano Panel",
-  description: "面向小内存 Linux 设备的单二进制轻量服务器运维面板",
+  description: "面向随身 WiFi（UFI / OpenStick）与小内存 Linux 设备的单二进制轻量服务器运维面板",
   tagline: "一个二进制，管好一台服务器",
-  subtitle: "为树莓派、软路由、N1 盒子与低配 VPS 而生",
+  subtitle: "为随身 WiFi（UFI / OpenStick）、树莓派、软路由、N1 盒子与低配 VPS 而生",
   url: "https://npanel.lacs.cc",
   github: "https://github.com/LACS-Official/NanoPanel",
 
@@ -20,6 +20,10 @@ export const SITE_CONFIG = {
     "Linux 面板",
     "Go 面板",
     "单二进制",
+    "随身WiFi",
+    "随身 WiFi",
+    "OpenStick",
+    "UFI",
     "树莓派",
     "ARM64",
     "轻量面板",
@@ -223,7 +227,7 @@ export const SITE_CONFIG = {
         id: "arm64",
         name: "ARM64 / aarch64",
         arch: "aarch64",
-        requirement: "树莓派 4/5、N1 盒子、ARM 云服务器",
+        requirement: "随身 WiFi（UFI / OpenStick）、树莓派 4/5、N1 盒子、ARM 云服务器",
         file: "nanopanel-arm64",
       },
       {

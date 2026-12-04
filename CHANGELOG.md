@@ -2,6 +2,13 @@
 
 本项目遵循 [Semantic Versioning](https://semver.org/)。
 
+## [0.2.5] - 2026-12-04
+
+### 新增
+
+- **应用商店新增 SmartDNS**：一键安装 pymumu/smartdns 官方预编译二进制（x86_64 / arm64 / armv7），systemd 托管，多上游 DNS 测速加速；可在面板配置 DNS 端口（默认 6053 避开系统 53 端口）、局域网开关、上游服务器（支持 udp/tcp/tls/https 前缀）、缓存条数与测速模式，与 AdGuard Home 串联组成「加速 + 去广告」组合；卸载自动清理服务、配置与缓存
+- **项目定位更新**：README、面板「关于」页与官网文案明确优先适配随身 WiFi（UFI 板子，OpenStick / MSM8916 刷机），其余小内存设备保持兼容；arm64 构建覆盖 OpenStick（aarch64），ARMv7 构建覆盖 armhf 固件，问题反馈模板同步调整
+
 ## [0.2.4] - 2026-11-21
 
 ### 新增
